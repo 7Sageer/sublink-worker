@@ -23,8 +23,13 @@ export class BaseConfigBuilder {
     async build() {
         const customItems = await this.parseCustomItems();
         this.addCustomItems(customItems);
+        this.applyProxyChains();
         this.addSelectors();
         return this.formatConfig();
+    }
+
+    applyProxyChains() {
+        // Default: no-op. Child builders implement proxy-chain post-processing.
     }
 
     async parseCustomItems() {

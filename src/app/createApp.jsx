@@ -6,6 +6,7 @@ import { Navbar } from '../components/Navbar.jsx';
 import { Form } from '../components/Form.jsx';
 import { Footer } from '../components/Footer.jsx';
 import { UpdateChecker } from '../components/UpdateChecker.jsx';
+import { BaseConfigBuilder } from '../builders/BaseConfigBuilder.js';
 import { SingboxConfigBuilder } from '../builders/SingboxConfigBuilder.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
 import { SurgeConfigBuilder } from '../builders/SurgeConfigBuilder.js';
@@ -77,6 +78,7 @@ export function createApp(bindings = {}) {
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
             const customRules = parseJsonArray(c.req.query('customRules'));
+            const proxyChains = parseJsonArray(c.req.query('proxyChains'));
             const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
@@ -111,7 +113,8 @@ export function createApp(bindings = {}) {
                 externalController,
                 externalUiDownloadUrl,
                 singboxConfigVersion,
-                includeAutoSelect
+                includeAutoSelect,
+                proxyChains
             );
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -133,6 +136,7 @@ export function createApp(bindings = {}) {
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
             const customRules = parseJsonArray(c.req.query('customRules'));
+            const proxyChains = parseJsonArray(c.req.query('proxyChains'));
             const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
@@ -159,7 +163,8 @@ export function createApp(bindings = {}) {
                 enableClashUI,
                 externalController,
                 externalUiDownloadUrl,
-                includeAutoSelect
+                includeAutoSelect,
+                proxyChains
             );
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -396,6 +401,41 @@ export function createApp(bindings = {}) {
             const mapping = { b: 'singbox', c: 'clash', x: 'xray', s: 'surge' };
             const originalUrl = `${urlObj.origin}/${mapping[prefix]}${originalParam}`;
             return c.json({ originalUrl });
+        } catch (error) {
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.post('/parse-nodes', async (c) => {
+        try {
+            const body = await c.req.json().catch(() => null);
+            const config = body?.config;
+            if (typeof config !== 'string' || !config.trim()) {
+                return c.json({ nodes: [] });
+            }
+
+            const ua = body?.ua || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const builder = new BaseConfigBuilder(config, {}, c.get('lang'), ua);
+            const items = await builder.parseCustomItems();
+
+            const seen = new Set();
+            const nodes = [];
+            for (const item of items) {
+                const name = typeof item?.tag === 'string' ? item.tag.trim() : '';
+                if (name && !seen.has(name)) {
+                    seen.add(name);
+                    nodes.push(name);
+                }
+            }
+            for (const providerName of builder.providerNodeNames || []) {
+                const name = typeof providerName === 'string' ? providerName.trim() : '';
+                if (name && !seen.has(name)) {
+                    seen.add(name);
+                    nodes.push(name);
+                }
+            }
+
+            return c.json({ nodes });
         } catch (error) {
             return handleError(c, error, runtime.logger);
         }
