@@ -76,6 +76,7 @@ export const formLogicFn = (t) => {
             accordionSections: {
                 rules: true,        // 规则选择 - 默认展开
                 customRules: false, // 自定义规则
+                proxyChains: false, // 链式代理
                 general: false,     // 通用设置
                 baseConfig: false,  // 基础配置
                 ua: false          // User Agent
@@ -146,7 +147,10 @@ export const formLogicFn = (t) => {
                 const savedAccordion = localStorage.getItem('accordionSections');
                 if (savedAccordion) {
                     try {
-                        this.accordionSections = JSON.parse(savedAccordion);
+                        this.accordionSections = {
+                            ...this.accordionSections,
+                            ...JSON.parse(savedAccordion)
+                        };
                     } catch (e) {
                         // If parsing fails, keep defaults
                     }
@@ -159,6 +163,7 @@ export const formLogicFn = (t) => {
                 this.$watch('input', val => {
                     localStorage.setItem('inputTextarea', val);
                     this.handleInputChange(val);
+                    this.notifyInputNodesChanged(val);
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
                 this.$watch('groupByCountry', val => localStorage.setItem('groupByCountry', val));
@@ -177,6 +182,15 @@ export const formLogicFn = (t) => {
                 });
                 this.$watch('customShortCode', val => localStorage.setItem('customShortCode', val));
                 this.$watch('accordionSections', val => localStorage.setItem('accordionSections', JSON.stringify(val)), { deep: true });
+                this.notifyInputNodesChanged(this.input);
+            },
+
+            notifyInputNodesChanged(val) {
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('input-nodes-changed', {
+                        detail: { input: val || '', ua: this.customUA || '' }
+                    }));
+                }
             },
 
             toggleAccordion(section) {
@@ -366,9 +380,11 @@ export const formLogicFn = (t) => {
                 this.loading = true;
                 this.shortenedLinks = null; // Reset shortened links when generating new links
                 try {
-                    // Get custom rules from the child component via the hidden input
+                    // Get custom rules & proxy chains from the child components via hidden inputs
                     const customRulesInput = document.querySelector('input[name="customRules"]');
                     const customRules = customRulesInput && customRulesInput.value ? JSON.parse(customRulesInput.value) : [];
+                    const proxyChainsInput = document.querySelector('input[name="proxyChains"]');
+                    const proxyChains = proxyChainsInput && proxyChainsInput.value ? JSON.parse(proxyChainsInput.value) : [];
 
                     // Construct URLs
                     const origin = window.location.origin;
@@ -377,6 +393,9 @@ export const formLogicFn = (t) => {
                     params.append('ua', this.customUA);
                     params.append('selectedRules', JSON.stringify(this.selectedRules));
                     params.append('customRules', JSON.stringify(customRules));
+                    if (Array.isArray(proxyChains) && proxyChains.length > 0) {
+                        params.append('proxyChains', JSON.stringify(proxyChains));
+                    }
 
                     if (this.groupByCountry) params.append('group_by_country', 'true');
                     if (!this.includeAutoSelect) params.append('include_auto_select', 'false');
@@ -616,6 +635,22 @@ export const formLogicFn = (t) => {
                     }
                 }
 
+                // Extract proxyChains
+                const proxyChains = params.get('proxyChains');
+                if (proxyChains) {
+                    try {
+                        const parsed = JSON.parse(proxyChains);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            window.dispatchEvent(new CustomEvent('restore-proxy-chains', {
+                                detail: { chains: parsed }
+                            }));
+                            this.accordionSections.proxyChains = true;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to parse proxyChains:', e);
+                    }
+                }
+
                 // Extract other parameters
                 this.groupByCountry = params.get('group_by_country') === 'true';
                 this.includeAutoSelect = params.get('include_auto_select') !== 'false';
@@ -643,7 +678,7 @@ export const formLogicFn = (t) => {
                 }
 
                 // Expand advanced options if any advanced settings are present
-                if (selectedRules || customRules || this.groupByCountry || this.enableClashUI ||
+                if (selectedRules || customRules || proxyChains || this.groupByCountry || this.enableClashUI ||
                     externalController || externalUiDownloadUrl || ua || configId) {
                     this.showAdvanced = true;
                 }

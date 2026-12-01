@@ -8,6 +8,13 @@ export function convertYamlProxyToObject(p) {
         if (value === undefined || value === null) return undefined;
         return Array.isArray(value) ? value : [value];
     };
+    const attachDialerProxy = (obj) => {
+        if (obj && typeof p['dialer-proxy'] === 'string' && p['dialer-proxy'].trim()) {
+            obj.dialer_proxy = p['dialer-proxy'].trim();
+        }
+        return obj;
+    };
+    const converted = (() => {
     switch (type) {
         case 'ss':
         case 'shadowsocks':
@@ -284,4 +291,6 @@ export function convertYamlProxyToObject(p) {
         default:
             return null;
     }
+    })();
+    return attachDialerProxy(converted);
 }

@@ -5,6 +5,7 @@ import { deepCopy, groupProxiesByCountry } from '../utils.js';
 import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers as buildSelectorMemberList, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { normalizeGroupName } from './helpers/groupNameUtils.js';
+import { applySingboxProxyChains } from './helpers/proxyChainHelpers.js';
 
 const RULE_SET_HTTP_CLIENT_TAG = 'rule-set-download';
 const ANYTLS_OPTION_KEYS = {
@@ -75,12 +76,14 @@ function isDirectDnsServer(server, outbounds = []) {
 }
 
 export class SingboxConfigBuilder extends BaseConfigBuilder {
-    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, singboxVersion = '1.12', includeAutoSelect = true) {
+    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, singboxVersion = '1.12', includeAutoSelect = true, proxyChains = []) {
         const resolvedBaseConfig = baseConfig ?? SING_BOX_CONFIG;
         super(inputString, resolvedBaseConfig, lang, userAgent, groupByCountry, includeAutoSelect);
 
         this.selectedRules = selectedRules;
         this.customRules = customRules;
+        this.proxyChains = Array.isArray(proxyChains) ? proxyChains : [];
+        this.chainExcludedFromAuto = new Set();
         this.countryGroupNames = [];
         this.manualGroupName = null;
         this.enableClashUI = enableClashUI;
@@ -91,6 +94,20 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         if (this.config?.dns?.servers?.length > 0) {
             this.config.dns.servers[0].detour = this.t('outboundNames.Node Select');
         }
+    }
+
+    applyProxyChains() {
+        const result = applySingboxProxyChains(this.config, this.proxyChains);
+        this.chainExcludedFromAuto = result.excludedFromAuto;
+    }
+
+    getAutoSelectProxyList(proxyList = []) {
+        const unique = uniqueNames(proxyList);
+        if (!this.chainExcludedFromAuto || this.chainExcludedFromAuto.size === 0) {
+            return unique;
+        }
+        const filtered = unique.filter(name => !this.chainExcludedFromAuto.has(name));
+        return filtered.length > 0 ? filtered : unique;
     }
 
     getProxies() {
@@ -136,6 +153,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         // every group that selects this node — including DNS hijack and fakeip.
         delete sanitized.udp;
         delete sanitized.network;
+        delete sanitized.dialer_proxy;
 
         if (sanitized.plugin) {
             const plugin = toSingboxPlugin(sanitized.plugin, sanitized.plugin_opts);
@@ -224,7 +242,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
     }
 
     hasAutoSelectCandidates(proxyList = this.getProxyList()) {
-        return Array.isArray(proxyList) && proxyList.length > 0;
+        return this.getAutoSelectProxyList(proxyList).length > 0;
     }
 
     addAutoSelectGroup(proxyList) {
@@ -232,7 +250,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         this.config.outbounds = this.config.outbounds || [];
         const tag = this.t('outboundNames.Auto Select');
         if (this.hasOutboundTag(tag)) return;
-        const autoSelectMembers = deepCopy(uniqueNames(proxyList));
+        const autoSelectMembers = deepCopy(this.getAutoSelectProxyList(proxyList));
         if (autoSelectMembers.length === 0) return;
 
         const group = {

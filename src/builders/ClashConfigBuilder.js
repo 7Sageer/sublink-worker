@@ -6,6 +6,7 @@ import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { emitClashRules, sanitizeClashProxyGroups } from './helpers/clashConfigUtils.js';
 import { normalizeGroupName, findGroupIndexByName } from './helpers/groupNameUtils.js';
+import { applyClashProxyChains } from './helpers/proxyChainHelpers.js';
 import { InvalidConfigError } from '../services/errors.js';
 
 /**
@@ -48,18 +49,51 @@ function getClashUdpValue(proxy, defaultEnabled = true) {
 }
 
 export class ClashConfigBuilder extends BaseConfigBuilder {
-    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true) {
+    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true, proxyChains = []) {
         if (!baseConfig) {
             baseConfig = CLASH_CONFIG;
         }
         super(inputString, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect);
         this.selectedRules = selectedRules;
         this.customRules = customRules;
+        this.proxyChains = Array.isArray(proxyChains) ? proxyChains : [];
+        this.chainExcludedFromAuto = new Set();
+        this.chainRelayGroups = [];
         this.countryGroupNames = [];
         this.manualGroupName = null;
         this.enableClashUI = enableClashUI;
         this.externalController = externalController;
         this.externalUiDownloadUrl = externalUiDownloadUrl;
+    }
+
+    applyProxyChains() {
+        const result = applyClashProxyChains(this.config, this.proxyChains);
+        this.chainExcludedFromAuto = result.excludedFromAuto;
+        this.chainRelayGroups = result.relayGroups;
+    }
+
+    appendChainRelayGroups() {
+        if (!Array.isArray(this.chainRelayGroups) || this.chainRelayGroups.length === 0) {
+            return;
+        }
+        this.config['proxy-groups'] = this.config['proxy-groups'] || [];
+        this.chainRelayGroups.forEach(group => {
+            if (!this.hasProxyGroup(group.name)) {
+                this.config['proxy-groups'].push(deepCopy(group));
+            }
+        });
+    }
+
+    getAutoSelectProxyList(proxyList = []) {
+        const unique = uniqueNames(proxyList);
+        if (!this.chainExcludedFromAuto || this.chainExcludedFromAuto.size === 0) {
+            return unique;
+        }
+        const filtered = unique.filter(name => !this.chainExcludedFromAuto.has(name));
+        if (filtered.length === 0 && this.getAllProviderNames().length === 0) {
+            return unique;
+        }
+        return filtered;
     }
 
     /**
@@ -129,6 +163,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     }
 
     convertProxy(proxy) {
+        const converted = (() => {
         switch (proxy.type) {
             case 'shadowsocks':
                 return {
@@ -315,6 +350,11 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             default:
                 return proxy; // Return as-is if no specific conversion is defined
         }
+        })();
+        if (converted && typeof converted === 'object' && proxy.dialer_proxy) {
+            return { ...converted, 'dialer-proxy': proxy.dialer_proxy };
+        }
+        return converted;
     }
 
     addProxyToConfig(proxy) {
@@ -338,7 +378,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     }
 
     hasSelectableSources(proxyList = []) {
-        return uniqueNames(proxyList).length > 0 || this.getAllProviderNames().length > 0;
+        return this.getAutoSelectProxyList(proxyList).length > 0 || this.getAllProviderNames().length > 0;
     }
 
     shouldIncludeAutoSelectGroup(proxyList = []) {
@@ -350,13 +390,14 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
         this.config['proxy-groups'] = this.config['proxy-groups'] || [];
         const autoName = this.t('outboundNames.Auto Select');
         if (this.hasProxyGroup(autoName)) return;
+        const autoSelectProxies = this.getAutoSelectProxyList(proxyList);
         const providerNames = this.getAllProviderNames();
-        if (uniqueNames(proxyList).length === 0 && providerNames.length === 0) return;
+        if (autoSelectProxies.length === 0 && providerNames.length === 0) return;
 
         const group = {
             name: autoName,
             type: 'url-test',
-            proxies: deepCopy(uniqueNames(proxyList)),
+            proxies: deepCopy(autoSelectProxies),
             url: 'https://www.gstatic.com/generate_204',
             interval: 300,
             lazy: false
@@ -692,6 +733,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             };
         }
 
+        this.appendChainRelayGroups();
         sanitizeClashProxyGroups(this.config);
         this.validateProxyGroups();
 
