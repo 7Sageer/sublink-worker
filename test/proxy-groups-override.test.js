@@ -514,4 +514,106 @@ proxies:
             expect(merged.enable).toBe(true);
         });
     });
+
+    describe('mergeUserGroups option', () => {
+        const inputWithUserGroups = `
+proxies:
+  - name: HK-Node
+    type: ss
+    server: hk.example.com
+    port: 443
+    cipher: aes-128-gcm
+    password: test
+proxy-groups:
+  - name: 自定义选择
+    type: select
+    proxies:
+      - DIRECT
+      - REJECT
+      - HK-Node
+  - name: 自动测速
+    type: url-test
+    proxies:
+      - HK-Node
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+`;
+
+        it('ClashConfigBuilder should merge user groups by default', async () => {
+            const builder = new ClashConfigBuilder(inputWithUserGroups, 'minimal', [], null, 'zh-CN', 'test-agent');
+            const config = yaml.load(await builder.build());
+
+            const customGroup = config['proxy-groups'].find(g => g.name === '自定义选择');
+            expect(customGroup).toBeDefined();
+            expect(customGroup.proxies).toContain('HK-Node');
+            expect(config['proxy-groups'].find(g => g.name === '自动测速')).toBeDefined();
+        });
+
+        it('ClashConfigBuilder should NOT merge user groups when mergeUserGroups=false', async () => {
+            const builder = new ClashConfigBuilder(
+                inputWithUserGroups,
+                'minimal',
+                [],
+                null,
+                'zh-CN',
+                'test-agent',
+                false,  // groupByCountry
+                false,  // enableClashUI
+                null,   // externalController
+                null,   // externalUiDownloadUrl
+                true,   // includeAutoSelect
+                false   // mergeUserGroups
+            );
+            const config = yaml.load(await builder.build());
+
+            expect(config['proxy-groups'].find(g => g.name === '自定义选择')).toBeUndefined();
+            expect(config['proxy-groups'].find(g => g.name === '自动测速')).toBeUndefined();
+            // System groups are still generated
+            expect(config['proxy-groups'].find(g => g.name === '🚀 节点选择')).toBeDefined();
+        });
+
+        it('SingboxConfigBuilder should NOT merge user groups when mergeUserGroups=false', async () => {
+            const singboxInput = JSON.stringify({
+                outbounds: [
+                    {
+                        type: 'shadowsocks',
+                        tag: 'HK-Node',
+                        server: 'hk.example.com',
+                        server_port: 443,
+                        method: 'aes-128-gcm',
+                        password: 'test'
+                    },
+                    {
+                        type: 'selector',
+                        tag: '自定义选择',
+                        outbounds: ['DIRECT', 'REJECT', 'HK-Node']
+                    },
+                    { type: 'direct', tag: 'DIRECT' },
+                    { type: 'block', tag: 'REJECT' }
+                ]
+            });
+
+            const withMerge = new SingboxConfigBuilder(singboxInput, 'minimal', [], null, 'zh-CN', 'test-agent');
+            const mergedConfig = await withMerge.build();
+            expect(mergedConfig.outbounds.find(o => o.tag === '自定义选择')).toBeDefined();
+
+            const withoutMerge = new SingboxConfigBuilder(
+                singboxInput,
+                'minimal',
+                [],
+                null,
+                'zh-CN',
+                'test-agent',
+                false,  // groupByCountry
+                false,  // enableClashUI
+                null,   // externalController
+                null,   // externalUiDownloadUrl
+                '1.12', // singboxVersion
+                true,   // includeAutoSelect
+                false   // mergeUserGroups
+            );
+            const plainConfig = await withoutMerge.build();
+            expect(plainConfig.outbounds.find(o => o.tag === '自定义选择')).toBeUndefined();
+        });
+    });
 });
