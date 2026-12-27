@@ -167,6 +167,10 @@ export function createApp(bindings = {}) {
             if (userinfo) {
                 headers['subscription-userinfo'] = userinfo;
             }
+            const interval = builder.getProfileUpdateInterval();
+            if (interval !== undefined) {
+                headers['profile-update-interval'] = interval;
+            }
             return c.text(builder.formatConfig(), 200, headers);
         } catch (error) {
             return handleError(c, error, runtime.logger);

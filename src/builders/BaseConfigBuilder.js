@@ -18,6 +18,7 @@ export class BaseConfigBuilder {
         this.providerNodeNames = [];  // node names from provider subscriptions, for country enumeration only
         this.autoProviderDescriptors = undefined;
         this.subscriptionUserinfo = undefined;
+        this.profileUpdateInterval = undefined;
     }
 
     async build() {
@@ -99,6 +100,8 @@ export class BaseConfigBuilder {
                             if (subscriptionUserinfo && !this.subscriptionUserinfo) {
                                 this.subscriptionUserinfo = subscriptionUserinfo;
                             }
+                            // The first valid interval wins, including for remote providers.
+                            this.profileUpdateInterval ??= fetchResult.profileUpdateInterval;
 
                             // If format is compatible with target client, use as provider
                             if (this.isCompatibleProviderFormat(format)) {
@@ -322,6 +325,10 @@ export class BaseConfigBuilder {
 
     getSubscriptionUserinfo() {
         return this.subscriptionUserinfo;
+    }
+
+    getProfileUpdateInterval() {
+        return this.profileUpdateInterval;
     }
 
     getOutboundsList() {
