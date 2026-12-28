@@ -359,6 +359,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             proxies: deepCopy(uniqueNames(proxyList)),
             url: 'https://www.gstatic.com/generate_204',
             interval: 300,
+            tolerance: 50,
             lazy: false
         };
 
@@ -535,6 +536,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     proxies: proxies,
                     url: 'https://www.gstatic.com/generate_204',
                     interval: 300,
+                    tolerance: 50,
                     lazy: false
                 };
                 // Add 'use' field if we have proxy-providers, narrowed to this
